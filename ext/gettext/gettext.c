@@ -71,6 +71,31 @@ ZEND_GET_MODULE(php_gettext)
 		RETURN_THROWS(); \
 	}
 
+/* libintl converts a translation together with its terminating NUL byte and returns it as a plain
+ * char pointer. In these encodings the result either has no NUL byte at all (UTF-7), or has NUL
+ * bytes within the text (UTF-16, UTF-32, UCS-2, UCS-4), so its length cannot be determined. */
+static bool php_gettext_is_unsupported_codeset(const zend_string *codeset)
+{
+	static const char *const prefixes[] = {
+		"UTF-7", "UTF7",
+		"UTF-16", "UTF16",
+		"UTF-32", "UTF32",
+		"UCS-2", "UCS2",
+		"UCS-4", "UCS4", "csUCS4",
+		"UNICODE", "csUnicode",
+		"ISO-10646/UCS", "10646-1",
+		"WCHAR_T",
+	};
+
+	for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++) {
+		if (strncasecmp(ZSTR_VAL(codeset), prefixes[i], strlen(prefixes[i])) == 0) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
 PHP_MINFO_FUNCTION(php_gettext)
 {
 	php_info_print_table_start();
@@ -315,6 +340,11 @@ PHP_FUNCTION(bind_textdomain_codeset)
 	ZEND_PARSE_PARAMETERS_END();
 
 	PHP_GETTEXT_DOMAIN_LENGTH_CHECK(1, ZSTR_LEN(domain))
+
+	if (codeset && php_gettext_is_unsupported_codeset(codeset)) {
+		zend_argument_value_error(2, "must not be a UTF-7, UTF-16, UTF-32, UCS-2, or UCS-4 encoding");
+		RETURN_THROWS();
+	}
 
 	retval = bind_textdomain_codeset(ZSTR_VAL(domain), codeset ? ZSTR_VAL(codeset) : NULL);
 
